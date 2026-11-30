@@ -1,5 +1,5 @@
 {% from 'partials/_macros.html' import kpi, panel, tendencia, alertas, acciones %}
-{% set iconos_seccion = {'red':'store','inventario':'pill','alertas':'alert','catalogo':'search','ventas':'chart','historial':'clock','clientes':'users','empleados':'users','usuarios':'users','auditoria':'shield','movimientos':'clipboard','recetas':'receipt','reportes':'chart','ayuda':'shield','configuracion':'settings'} %}
+{% set iconos_seccion = {'red':'store','inventario':'pill','alertas':'alert','catalogo':'search','ventas':'chart','historial':'clock','clientes':'users','empleados':'users','usuarios':'users','auditoria':'shield','movimientos':'clipboard','recetas':'receipt','reportes':'chart','ayuda':'shield','configuracion':'settings','multibase':'box'} %}
 
 <div class="seccion-banner">
   <svg class="ico"><use href="#i-{{ iconos_seccion.get(seccion.slug, 'grid') }}" /></svg>
@@ -344,6 +344,60 @@
     <div><span class="nodo-icono"><svg class="ico"><use href="#i-logout" /></svg></span><h4>Salir</h4><p>Usa el botón de salida en la esquina inferior del menú.</p></div>
   </div>
 </section>
+
+{% elif seccion.slug == 'multibase' %}
+
+{% if mb and mb.aviso %}<div class="alert error">{{ mb.aviso }}</div>{% endif %}
+
+{% call panel('Margen de ganancia', 'Precio de venta (PostgreSQL) contra costo del distribuidor (MySQL)', 'Reporte 1') %}
+<div class="tabla-wrap"><table class="tabla">
+  <thead><tr><th>Medicamento</th><th>Precio venta</th><th>Costo</th><th>Margen</th><th>Proveedor</th></tr></thead>
+  <tbody>
+    {% for f in mb.margen %}
+    <tr>
+      <td class="fuerte">{{ f.medicamento }}</td>
+      <td>{{ f.precio_venta|money }}</td>
+      <td>{{ f.costo|money if f.costo is not none else '—' }}</td>
+      <td>{% if f.margen_pct is none %}—{% else %}<span class="{{ 'chip-libre' if f.margen_pct >= 30 else 'chip-critico' }}">{{ f.margen_pct }}%</span>{% endif %}</td>
+      <td>{{ f.proveedor }}</td>
+    </tr>
+    {% else %}<tr><td colspan="5" class="vacio">Sin datos.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% endcall %}
+
+{% call panel('Reabastecimiento sugerido', 'Productos en o bajo el mínimo, con datos del proveedor', 'Reporte 2') %}
+<div class="tabla-wrap"><table class="tabla">
+  <thead><tr><th>Sucursal</th><th>Medicamento</th><th>Exist.</th><th>Mín.</th><th>Pedir</th><th>Proveedor</th><th>Entrega</th><th>Disponible</th></tr></thead>
+  <tbody>
+    {% for f in mb.reabastecimiento %}
+    <tr>
+      <td>{{ f.sucursal }}</td><td class="fuerte">{{ f.medicamento }}</td>
+      <td>{{ f.existencia }}</td><td>{{ f.minimo }}</td><td class="fuerte">{{ f.pedir }}</td>
+      <td>{{ f.proveedor }}</td>
+      <td>{{ f.entrega_dias ~ ' días' if f.entrega_dias is not none else '—' }}</td>
+      <td>{% if f.disponible is none %}—{% elif f.disponible %}<span class="chip-libre">Sí</span>{% else %}<span class="chip-critico">Agotado</span>{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="8" class="vacio">Ningún producto bajo el mínimo.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% endcall %}
+
+{% call panel('Utilidad estimada por sucursal', 'Ingreso de ventas menos costo de compra', 'Reporte 3') %}
+<div class="tabla-wrap"><table class="tabla">
+  <thead><tr><th>Sucursal</th><th>Ingreso</th><th>Costo</th><th>Utilidad</th></tr></thead>
+  <tbody>
+    {% for f in mb.utilidad %}
+    <tr>
+      <td class="fuerte">{{ f.sucursal }}</td>
+      <td>{{ f.ingreso|money }}</td>
+      <td>{{ f.costo|money if f.costo is not none else '—' }}</td>
+      <td class="fuerte">{{ f.utilidad|money if f.utilidad is not none else '—' }}</td>
+    </tr>
+    {% else %}<tr><td colspan="4" class="vacio">Sin datos.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% endcall %}
 
 {% else %}
 <div class="rejilla-2">

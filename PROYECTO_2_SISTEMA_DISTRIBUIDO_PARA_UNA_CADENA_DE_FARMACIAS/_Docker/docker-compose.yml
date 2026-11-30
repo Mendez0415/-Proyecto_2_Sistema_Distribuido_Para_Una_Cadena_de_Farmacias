@@ -58,11 +58,29 @@ services:
     networks:
       - red_bd
 
+  mysql_ext:
+    image: mysql:8
+    container_name: mysql_ext
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: "root_ext01"
+      MYSQL_DATABASE: distribuidor_ext
+      MYSQL_USER: lector_ext
+      MYSQL_PASSWORD: "ext01lec"
+    ports:
+      - "3307:3306"
+    volumes:
+      - datos_mysql_ext:/var/lib/mysql
+      - ./06_Multibase/mysql_distribuidor.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - red_bd
+
 volumes:
   datos_nodo_1:
   datos_nodo_2:
   datos_nodo_3:
   datos_pgadmin:
+  datos_mysql_ext:
 
 networks:
   red_bd:

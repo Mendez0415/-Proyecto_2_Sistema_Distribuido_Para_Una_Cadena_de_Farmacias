@@ -7,6 +7,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from db import Nodo, todos_los_nodos, transaccion_multinodo
 from datos_dashboard import SQL_USUARIO_OBJETIVO, obtener_datos
 from perfiles import obtener_seccion, perfil_de, puede_gestionar, roles_asignables
+import multibase
 
 app = Flask(__name__)
 app.secret_key = "cambia-esta-clave-secreta"  # cámbiala por una cadena larga y propia
@@ -201,12 +202,28 @@ def dashboard(slug="resumen"):
     perfil = perfil_de(u.get("rol"))
     seccion = obtener_seccion(perfil, slug)
     datos = obtener_datos(u.get("rol"), u.get("sucursal"), u.get("id_empleado"))
+
+    mb = None
+    if seccion["slug"] == "multibase":
+        # Administrador ve los 3 nodos; el Gerente solo el suyo
+        nombres = None if u.get("rol") == "Administrador" else [u.get("sucursal")]
+        try:
+            margen, a1 = multibase.reporte_margen()
+            reab, a2 = multibase.reporte_reabastecimiento(nombres)
+            util, a3 = multibase.reporte_utilidad(nombres)
+            mb = {"margen": margen, "reabastecimiento": reab, "utilidad": util,
+                  "aviso": a1 or a2 or a3}
+        except Exception:
+            flash("No se pudieron generar los reportes. Revisa que los nodos estén activos.", "error")
+            mb = {"margen": [], "reabastecimiento": [], "utilidad": [], "aviso": None}
+
     return render_template(
         "dashboard.html",
         u=u,
         perfil=perfil,
         seccion=seccion,
         datos=datos,
+        mb=mb,
         hoy=datetime.now().strftime("%d/%m/%Y"),
         roles_asignables=roles_asignables(u.get("rol")),
         sucursales=list(SUCURSALES_ID),

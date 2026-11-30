@@ -47,6 +47,7 @@ PERFILES = {
             ("red", "Red y sucursales", "store"),
             ("inventario", "Inventario", "pill"),
             ("ventas", "Ventas", "chart"),
+            ("multibase", "Multibase", "box"),
             ("usuarios", "Usuarios y roles", "users"),
             # ("auditoria", "Auditoría", "shield"),
             ("configuracion", "Configuración", "settings"),
@@ -76,6 +77,7 @@ PERFILES = {
             ("empleados", "Empleados", "users"),
             ("recetas", "Recetas", "receipt"),
             ("reportes", "Reportes", "clipboard"),
+            ("multibase", "Multibase", "box"),
         ],
         "acciones": [
             ("Nueva venta", "ventas", "cart"),
@@ -176,6 +178,7 @@ SECCIONES = {
     "alertas": ("Alertas de stock", "Productos con existencias en o bajo el mínimo."),
     "historial": ("Mis compras", "Ventas registradas desde tu puesto de trabajo."),
     "ayuda": ("Ayuda", "Guía rápida de uso del sistema."),
+    "multibase": ("Multibase", "Reportes que combinan los nodos PostgreSQL con el distribuidor MySQL."),
 }
 
 
