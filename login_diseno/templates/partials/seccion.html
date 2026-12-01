@@ -49,6 +49,7 @@
         {% if u.rol == 'Administrador' %}<th>Sucursal</th>{% endif %}
         <th>Medicamento</th><th>Presentación</th><th>Existencias</th><th>Mínimo</th><th>Estado</th><th>Precio</th>
         {% if perfil.puede_inventario %}<th>Agregar existencias</th>{% endif %}
+        {% if perfil.puede_crear_producto %}<th>Eliminar</th>{% endif %}
       </tr></thead>
       <tbody>
         {% for i in datos.inventario_completo %}
@@ -68,9 +69,17 @@
             </form>
           </td>
           {% endif %}
+          {% if perfil.puede_crear_producto %}
+          <td>
+            <form method="post" action="{{ url_for('eliminar_medicamento', id_medicamento=i.id) }}"
+                  data-confirmar="¿Eliminar {{ i.comercial }} del catálogo de las 3 sucursales? Esta acción no se puede deshacer.">
+              <button type="submit" class="mini-btn peligro">Eliminar</button>
+            </form>
+          </td>
+          {% endif %}
         </tr>
-        {% else %}<tr><td colspan="8" class="vacio">Sin datos de inventario.</td></tr>{% endfor %}
-        <tr class="sin-resultados" style="display:none"><td colspan="8" class="vacio">No se encontraron productos con ese texto.</td></tr>
+        {% else %}<tr><td colspan="10" class="vacio">Sin datos de inventario.</td></tr>{% endfor %}
+        <tr class="sin-resultados" style="display:none"><td colspan="10" class="vacio">No se encontraron productos con ese texto.</td></tr>
       </tbody>
     </table>
   </div>
@@ -241,6 +250,13 @@
               <form method="post" action="{{ url_for('dar_alta', id_empleado=e.id) }}">
                 <input type="hidden" name="sucursal" value="{{ e.sucursal }}" />
                 <button type="submit" class="mini-btn">Activar</button>
+              </form>
+              {% endif %}
+              {% if e.id != u.id_empleado %}
+              <form method="post" action="{{ url_for('eliminar_usuario', id_empleado=e.id) }}"
+                    data-confirmar="¿Eliminar definitivamente a {{ e.nombre }}? Se borran su cuenta, rol y credenciales. Si tiene ventas registradas no se permitirá.">
+                <input type="hidden" name="sucursal" value="{{ e.sucursal }}" />
+                <button type="submit" class="mini-btn peligro">Eliminar</button>
               </form>
               {% endif %}
             </div>
@@ -432,6 +448,13 @@
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') document.querySelectorAll('.modal.visible').forEach(function (m) { m.classList.remove('visible'); });
+    });
+
+    // Confirmación para acciones destructivas (eliminar usuario / medicamento)
+    document.querySelectorAll('form[data-confirmar]').forEach(function (form) {
+      form.addEventListener('submit', function (e) {
+        if (!window.confirm(form.dataset.confirmar)) e.preventDefault();
+      });
     });
 
     // Barras de búsqueda: filtran las filas con data-nombre de la tabla indicada

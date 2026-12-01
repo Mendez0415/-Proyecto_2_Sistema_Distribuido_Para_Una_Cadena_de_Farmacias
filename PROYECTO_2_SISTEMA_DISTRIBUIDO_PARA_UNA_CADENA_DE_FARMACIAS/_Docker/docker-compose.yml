@@ -3,6 +3,19 @@ services:
     image: postgres:16
     container_name: nodo_1
     restart: always
+    # Nodo principal de la réplica de streaming (Norte -> réplica)
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - wal_keep_size=64MB
+      - -c
+      - hot_standby=on
     environment:
       POSTGRES_DB: sucursal_norte
       POSTGRES_USER: admin_norte
@@ -71,7 +84,42 @@ services:
       - "3307:3306"
     volumes:
       - datos_mysql_ext:/var/lib/mysql
-      - ./06_Multibase/mysql_distribuidor.sql:/docker-entrypoint-initdb.d/init.sql
+      - ../_SQL/mysql_distribuidor.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - red_bd
+
+  # Réplica física (streaming) del nodo Norte. El volumen se llena con
+  # pg_basebackup desde 09_Replica_Migracion/configurar_replica.sh.
+  nodo_1_replica:
+    image: postgres:16
+    container_name: nodo_1_replica
+    restart: unless-stopped
+    profiles: ["replica"]
+    environment:
+      POSTGRES_PASSWORD: "replica01lec"
+    ports:
+      - "5436:5432"
+    volumes:
+      - datos_replica_norte:/var/lib/postgresql/data
+    depends_on:
+      - nodo_1
+    networks:
+      - red_bd
+
+  # Base destino para demostrar la migración completa (perfil "migracion").
+  nodo_migracion:
+    image: postgres:16
+    container_name: nodo_migracion
+    restart: unless-stopped
+    profiles: ["migracion"]
+    environment:
+      POSTGRES_DB: sucursal_norte_migrada
+      POSTGRES_USER: migrador
+      POSTGRES_PASSWORD: "migra01/s"
+    ports:
+      - "5437:5432"
+    volumes:
+      - datos_migracion:/var/lib/postgresql/data
     networks:
       - red_bd
 
@@ -81,6 +129,10 @@ volumes:
   datos_nodo_3:
   datos_pgadmin:
   datos_mysql_ext:
+  datos_replica_norte:
+    name: replica_norte_data
+  datos_migracion:
+    name: migracion_data
 
 networks:
   red_bd:

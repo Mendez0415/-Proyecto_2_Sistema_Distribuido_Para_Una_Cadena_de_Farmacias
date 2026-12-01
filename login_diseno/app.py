@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from functools import wraps
@@ -498,6 +499,72 @@ def nuevo_producto():
         flash("No se pudo agregar el producto. Para darlo de alta deben responder los 3 nodos.", "error")
     return redirect(destino)
 
+
+@app.route("/dashboard/inventario/<int:id_medicamento>/eliminar", methods=["POST"])
+@login_requerido
+def eliminar_medicamento(id_medicamento):
+    """Elimina un medicamento del catálogo global en los 3 nodos.
+
+    Se niega la baja si ya tiene ventas o recetas (histórico protegido). Al ser
+    una transacción multinodo, si un nodo falla se revierte en todos.
+    """
+    u = session["usuario"]
+    destino = url_for("dashboard", slug="inventario")
+    if not perfil_de(u.get("rol")).get("puede_crear_producto"):
+        flash("Tu perfil no puede eliminar medicamentos del catálogo.", "error")
+        return redirect(destino)
+
+    def accion(cursores):
+        anterior = None
+        for nombre, cur in cursores.items():
+            cur.execute(
+                "SELECT (SELECT count(*) FROM detalle_venta WHERE id_medicamento = %s) AS ventas, "
+                "(SELECT count(*) FROM recetas WHERE id_medicamento = %s) AS recetas",
+                (id_medicamento, id_medicamento),
+            )
+            uso = cur.fetchone()
+            if uso["ventas"] or uso["recetas"]:
+                raise ValueError(
+                    "No se puede eliminar: el medicamento tiene {} venta(s) y {} receta(s) "
+                    "en {}. Conserva el histórico.".format(
+                        uso["ventas"], uso["recetas"], nombre)
+                )
+            cur.execute(
+                "SELECT row_to_json(m) AS fila FROM medicamentos m WHERE id_medicamento = %s",
+                (id_medicamento,),
+            )
+            fila = cur.fetchone()
+            if not fila or not fila["fila"]:
+                raise ValueError(
+                    "El medicamento {} ya no existe en {}.".format(id_medicamento, nombre))
+            anterior = fila["fila"]
+        for cur in cursores.values():
+            cur.execute("DELETE FROM inventarios WHERE id_medicamento = %s", (id_medicamento,))
+            cur.execute("DELETE FROM medicamentos WHERE id_medicamento = %s", (id_medicamento,))
+            cur.execute(
+                "INSERT INTO auditoria (usuario, operacion, tabla_afectada, "
+                "registro_afectado, valor_anterior) "
+                "VALUES (%s, 'DELETE', 'medicamentos', %s, %s::jsonb)",
+                (u["usuario"], str(id_medicamento), json.dumps(anterior)),
+            )
+        return anterior
+
+    try:
+        anterior = transaccion_multinodo(list(SUCURSALES_ID), accion)
+        flash(
+            "Medicamento '{}' eliminado del catálogo de las 3 sucursales.".format(
+                anterior.get("nombre_comercial", id_medicamento)),
+            "exito",
+        )
+    except ValueError as e:
+        flash(str(e), "error")
+    except Exception:
+        flash(
+            "No se pudo eliminar el medicamento: deben responder los 3 nodos. "
+            "La operación se revirtió completa.", "error")
+    return redirect(destino)
+
+
 @app.route("/dashboard/usuarios/nuevo", methods=["POST"])
 @login_requerido
 def nuevo_usuario():
@@ -710,6 +777,61 @@ def dar_alta(id_empleado):
     except Exception:
         flash("No se pudo reactivar al usuario.", "error")
     return redirect(url_for("dashboard", slug=_slug_gestion()))
+
+
+@app.route("/dashboard/usuarios/<int:id_empleado>/eliminar", methods=["POST"])
+@login_requerido
+def eliminar_usuario(id_empleado):
+    """Elimina definitivamente al empleado, su rol y sus credenciales.
+
+    Respeta la jerarquía (no se puede borrar a alguien de rango igual o
+    superior ni a uno mismo). Si el empleado tiene ventas registradas la llave
+    foránea lo impide y se revierte todo, conservando el histórico.
+    """
+    u = session["usuario"]
+    destino = url_for("dashboard", slug=_slug_gestion())
+    sucursal, error = _sucursal_objetivo()
+    if error:
+        flash(error, "error")
+        return redirect(destino)
+    objetivo, error = _objetivo_valido(id_empleado, sucursal)
+    if error:
+        flash(error, "error")
+        return redirect(destino)
+
+    nodo = Nodo(sucursal)
+    try:
+        anteriores = nodo.consultar(
+            "SELECT row_to_json(e) AS fila FROM empleados e WHERE id_empleado = %s",
+            (id_empleado,),
+        )
+        anterior = anteriores[0]["fila"] if anteriores else {"id_empleado": id_empleado}
+        nodo.transaccion([
+            (
+                "INSERT INTO auditoria (usuario, operacion, tabla_afectada, "
+                "registro_afectado, valor_anterior) "
+                "VALUES (%s, 'DELETE', 'empleados', %s, %s::jsonb)",
+                (u["usuario"], str(id_empleado), json.dumps(anterior)), None,
+            ),
+            ("DELETE FROM rol WHERE id_empleado = %s", (id_empleado,), None),
+            ("DELETE FROM credenciales WHERE id_empleado = %s", (id_empleado,), None),
+            (
+                "DELETE FROM empleados WHERE id_empleado = %s RETURNING id_empleado",
+                (id_empleado,), "borrado",
+            ),
+        ])
+        flash(
+            "Usuario '{}' eliminado definitivamente de {}.".format(
+                objetivo["nombre"], sucursal), "exito")
+    except pg_errors.ForeignKeyViolation:
+        flash(
+            "No se puede eliminar a {}: tiene ventas registradas. "
+            "Usa 'Dar de baja' para conservar el histórico.".format(objetivo["nombre"]),
+            "error",
+        )
+    except Exception:
+        flash("No se pudo eliminar al usuario. La operación se revirtió.", "error")
+    return redirect(destino)
 
 
 if __name__ == "__main__":
