@@ -110,7 +110,8 @@ SQL_DISPONIBLES = """
 """
 SQL_INVENTARIO_COMPLETO = """
     SELECT i.id_medicamento, m.nombre, m.nombre_comercial AS comercial,
-           i.existencia, i.stock_minimo AS minimo, m.precio_unitario AS precio
+           i.existencia, i.stock_minimo AS minimo, m.precio_unitario AS precio,
+           m.id_categoria, m.id_proveedor, m.requiere_receta, m.stock_minimo
     FROM inventarios i JOIN medicamentos m ON m.id_medicamento = i.id_medicamento
     ORDER BY m.nombre
 """
@@ -229,8 +230,10 @@ def _demo():
             {"nombre": "Laura Méndez", "puesto": "Gerente", "correo": "gerente.norte@yza.com", "rol": "Gerente"},
         ],
         "inventario_completo": [
-            {"id": 4, "nombre": "Azitromicina 500 mg", "comercial": "Zitromax", "existencia": 5, "minimo": 8, "precio": "$145.00", "sucursal": "Norte"},
-            {"id": 1, "nombre": "Paracetamol 500 mg", "comercial": "Tempra", "existencia": 50, "minimo": 20, "precio": "$35.00", "sucursal": "Norte"},
+            {"id": 4, "nombre": "Azitromicina 500 mg", "comercial": "Zitromax", "existencia": 5, "minimo": 8, "precio": "$145.00", "precio_num": 145.0, "sucursal": "Norte",
+             "id_categoria": 1, "id_proveedor": 1, "receta": False, "stock_minimo": 8},
+            {"id": 1, "nombre": "Paracetamol 500 mg", "comercial": "Tempra", "existencia": 50, "minimo": 20, "precio": "$35.00", "precio_num": 35.0, "sucursal": "Norte",
+             "id_categoria": 1, "id_proveedor": 1, "receta": False, "stock_minimo": 20},
         ],
         "categorias": [],
         "proveedores": [],
@@ -246,8 +249,8 @@ def _demo():
             {"id": 4, "nombre": "Azitromicina 500 mg", "comercial": "Zitromax", "precio": "$145.00", "precio_num": 145.0, "existencia": 5, "minimo": 8, "receta": True},
         ],
         "usuarios": [
-            {"id": 10001, "nombre": "Carlos Pérez", "puesto": "Cajero", "correo": "operador.norte@yza.com", "usuario": "operador_norte", "rol": "Operador", "activo": True, "sucursal": "Norte"},
-            {"id": 10002, "nombre": "Laura Méndez", "puesto": "Gerente", "correo": "gerente.norte@yza.com", "usuario": "gerente_norte", "rol": "Gerente", "activo": True, "sucursal": "Norte"},
+            {"id": 10001, "nombre": "Carlos Pérez", "puesto": "Cajero", "correo": "operador.norte@yza.com", "correo_valor": "operador.norte@yza.com", "usuario": "operador_norte", "rol": "Operador", "activo": True, "sucursal": "Norte"},
+            {"id": 10002, "nombre": "Laura Méndez", "puesto": "Gerente", "correo": "gerente.norte@yza.com", "correo_valor": "gerente.norte@yza.com", "usuario": "gerente_norte", "rol": "Gerente", "activo": True, "sucursal": "Norte"},
         ],
     }
 
@@ -365,6 +368,7 @@ def _transformar_usuario(fila):
     sucursales = {1: "Norte", 2: "Centro", 3: "Sur"}
     return {"id": _num(fila["id_empleado"]), "nombre": fila["nombre"],
             "puesto": fila["puesto"], "correo": fila["correo"] or "—",
+            "correo_valor": fila["correo"] or "",
             "usuario": fila["usuario"], "rol": fila["rol"] or "Sin rol",
             "activo": bool(fila["activo"]),
             "sucursal": sucursales.get(_num(fila["id_sucursal"]), "—")}
@@ -385,7 +389,12 @@ def _cargar_inventario_completo(datos, nodos):
                 "id": _num(f["id_medicamento"]), "nombre": f["nombre"],
                 "comercial": f["comercial"], "existencia": _num(f["existencia"]),
                 "minimo": _num(f["minimo"]), "precio": _money(f["precio"]),
+                "precio_num": round(float(f["precio"] or 0), 2),
                 "sucursal": nodo.nombre,
+                "id_categoria": _num(f["id_categoria"]),
+                "id_proveedor": _num(f["id_proveedor"]),
+                "receta": bool(f["requiere_receta"]),
+                "stock_minimo": _num(f["stock_minimo"]),
             })
     if respuesta:
         filas_totales.sort(key=lambda x: (ORDEN_SUCURSAL.get(x["sucursal"], 9), x["nombre"]))

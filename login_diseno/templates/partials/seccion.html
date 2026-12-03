@@ -30,6 +30,7 @@
 </div>
 
 {% elif seccion.slug == 'inventario' %}
+{% set ncols = 6 + (1 if u.rol == 'Administrador' else 0) + (1 if perfil.puede_inventario else 0) + (2 if perfil.puede_crear_producto else 0) %}
 <section class="panel">
   <div class="panel-cab">
     <div>
@@ -49,7 +50,7 @@
         {% if u.rol == 'Administrador' %}<th>Sucursal</th>{% endif %}
         <th>Medicamento</th><th>Presentación</th><th>Existencias</th><th>Mínimo</th><th>Estado</th><th>Precio</th>
         {% if perfil.puede_inventario %}<th>Agregar existencias</th>{% endif %}
-        {% if perfil.puede_crear_producto %}<th>Eliminar</th>{% endif %}
+        {% if perfil.puede_crear_producto %}<th>Editar</th><th>Eliminar</th>{% endif %}
       </tr></thead>
       <tbody>
         {% for i in datos.inventario_completo %}
@@ -71,6 +72,9 @@
           {% endif %}
           {% if perfil.puede_crear_producto %}
           <td>
+            <button type="button" class="mini-btn" data-abrir="modal-editar-medicamento-{{ i.id }}-{{ i.sucursal|lower }}">Editar</button>
+          </td>
+          <td>
             <form method="post" action="{{ url_for('eliminar_medicamento', id_medicamento=i.id) }}"
                   data-confirmar="¿Eliminar {{ i.comercial }} del catálogo de las 3 sucursales? Esta acción no se puede deshacer.">
               <button type="submit" class="mini-btn peligro">Eliminar</button>
@@ -78,8 +82,8 @@
           </td>
           {% endif %}
         </tr>
-        {% else %}<tr><td colspan="10" class="vacio">Sin datos de inventario.</td></tr>{% endfor %}
-        <tr class="sin-resultados" style="display:none"><td colspan="10" class="vacio">No se encontraron productos con ese texto.</td></tr>
+        {% else %}<tr><td colspan="{{ ncols }}" class="vacio">Sin datos de inventario.</td></tr>{% endfor %}
+        <tr class="sin-resultados" style="display:none"><td colspan="{{ ncols }}" class="vacio">No se encontraron productos con ese texto.</td></tr>
       </tbody>
     </table>
   </div>
@@ -129,6 +133,45 @@
     </form>
   </div>
 </div>
+
+{% for i in datos.inventario_completo %}
+<div class="modal" id="modal-editar-medicamento-{{ i.id }}-{{ i.sucursal|lower }}" role="dialog" aria-modal="true" aria-labelledby="em-titulo-{{ i.id }}-{{ i.sucursal|lower }}">
+  <div class="modal-caja ancha">
+    <h2 id="em-titulo-{{ i.id }}-{{ i.sucursal|lower }}">Editar medicamento</h2>
+    <p>{{ i.nombre }} · {{ i.comercial }} — los cambios se aplican a las 3 sucursales. Las existencias no cambian.</p>
+    <form method="post" action="{{ url_for('editar_medicamento', id_medicamento=i.id) }}" class="form-modal">
+      <div class="campo-doble">
+        <div class="campo"><label for="em-nombre-{{ i.id }}-{{ i.sucursal|lower }}">Medicamento</label><input id="em-nombre-{{ i.id }}-{{ i.sucursal|lower }}" name="nombre" type="text" value="{{ i.nombre }}" required /></div>
+        <div class="campo"><label for="em-comercial-{{ i.id }}-{{ i.sucursal|lower }}">Nombre comercial</label><input id="em-comercial-{{ i.id }}-{{ i.sucursal|lower }}" name="nombre_comercial" type="text" value="{{ i.comercial }}" required /></div>
+      </div>
+      <div class="campo-doble">
+        <div class="campo"><label for="em-categoria-{{ i.id }}-{{ i.sucursal|lower }}">Categoría</label>
+          <select id="em-categoria-{{ i.id }}-{{ i.sucursal|lower }}" name="id_categoria" required>
+            <option value="">Selecciona…</option>
+            {% for c in datos.categorias %}<option value="{{ c.id }}" {% if c.id == i.id_categoria %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+          </select></div>
+        <div class="campo"><label for="em-proveedor-{{ i.id }}-{{ i.sucursal|lower }}">Proveedor</label>
+          <select id="em-proveedor-{{ i.id }}-{{ i.sucursal|lower }}" name="id_proveedor" required>
+            <option value="">Selecciona…</option>
+            {% for pr in datos.proveedores %}<option value="{{ pr.id }}" {% if pr.id == i.id_proveedor %}selected{% endif %}>{{ pr.nombre }}</option>{% endfor %}
+          </select></div>
+      </div>
+      <div class="campo-doble">
+        <div class="campo"><label for="em-precio-{{ i.id }}-{{ i.sucursal|lower }}">Precio unitario ($)</label><input id="em-precio-{{ i.id }}-{{ i.sucursal|lower }}" name="precio" type="number" step="0.01" min="0.01" value="{{ i.precio_num }}" required /></div>
+        <div class="campo"><label for="em-minimo-{{ i.id }}-{{ i.sucursal|lower }}">Stock mínimo</label><input id="em-minimo-{{ i.id }}-{{ i.sucursal|lower }}" name="stock_minimo" type="number" min="0" value="{{ i.minimo }}" required /></div>
+      </div>
+      <label class="check-linea">
+        <input type="checkbox" name="requiere_receta" {% if i.receta %}checked{% endif %} />
+        <span>Requiere receta médica <small>(márcala solo si se vende únicamente con receta)</small></span>
+      </label>
+      <div class="modal-acciones">
+        <button type="button" class="btn-cancelar" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn-primario">Guardar cambios</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
 {% endif %}
 
 {% elif seccion.slug == 'catalogo' %}
@@ -253,6 +296,9 @@
               </form>
               {% endif %}
               {% if e.id != u.id_empleado %}
+              <button type="button" class="mini-btn" data-abrir="modal-editar-usuario-{{ e.id }}">Editar</button>
+              {% endif %}
+              {% if e.id != u.id_empleado %}
               <form method="post" action="{{ url_for('eliminar_usuario', id_empleado=e.id) }}"
                     data-confirmar="¿Eliminar definitivamente a {{ e.nombre }}? Se borran su cuenta, rol y credenciales. Si tiene ventas registradas no se permitirá.">
                 <input type="hidden" name="sucursal" value="{{ e.sucursal }}" />
@@ -270,6 +316,43 @@
 </section>
 
 {% if perfil.puede_gestionar %}
+{% for e in datos.usuarios %}
+{% if e.id != u.id_empleado %}
+<div class="modal" id="modal-editar-usuario-{{ e.id }}" role="dialog" aria-modal="true" aria-labelledby="eu-titulo-{{ e.id }}">
+  <div class="modal-caja ancha">
+    <h2 id="eu-titulo-{{ e.id }}">Editar usuario</h2>
+    <p>{{ e.nombre }} · {{ e.usuario }} — sucursal {{ e.sucursal }}.</p>
+    <form method="post" action="{{ url_for('editar_usuario', id_empleado=e.id) }}" class="form-modal">
+      <input type="hidden" name="sucursal" value="{{ e.sucursal }}" />
+      <div class="campo"><label for="eu-nombre-{{ e.id }}">Nombre completo</label><input id="eu-nombre-{{ e.id }}" name="nombre" type="text" value="{{ e.nombre }}" required /></div>
+      <div class="campo-doble">
+        <div class="campo"><label for="eu-correo-{{ e.id }}">Correo (opcional)</label><input id="eu-correo-{{ e.id }}" name="correo" type="email" value="{{ e.correo_valor }}" /></div>
+        <div class="campo"><label for="eu-puesto-{{ e.id }}">Puesto</label>
+          <select id="eu-puesto-{{ e.id }}" name="puesto" required>
+            {% for pu in puestos %}<option value="{{ pu }}" {% if e.puesto == pu %}selected{% endif %}>{{ pu }}</option>{% endfor %}
+          </select></div>
+      </div>
+      <div class="campo-doble">
+        <div class="campo"><label for="eu-rol-{{ e.id }}">Rol en el sistema</label>
+          <select id="eu-rol-{{ e.id }}" name="nombre_rol" required>
+            {% for rol in roles_asignables %}<option value="{{ rol }}" {% if e.rol == rol %}selected{% endif %}>{{ rol }}</option>{% endfor %}
+          </select></div>
+        <div class="campo"><label for="eu-usuario-{{ e.id }}">Usuario (mínimo 4 caracteres, sin espacios)</label><input id="eu-usuario-{{ e.id }}" name="usuario" type="text" value="{{ e.usuario }}" minlength="4" pattern="\S+" autocomplete="off" required /></div>
+      </div>
+      <div class="campo-doble">
+        <div class="campo"><label for="eu-clave-{{ e.id }}">Nueva contraseña (opcional, mínimo 8)</label><input id="eu-clave-{{ e.id }}" name="clave" type="password" minlength="8" autocomplete="new-password" /></div>
+        <div class="campo"><label for="eu-clave2-{{ e.id }}">Repetir nueva contraseña</label><input id="eu-clave2-{{ e.id }}" name="clave2" type="password" minlength="8" autocomplete="new-password" /></div>
+      </div>
+      <p class="celda-nota">Déjalas en blanco para conservar la contraseña actual.</p>
+      <div class="modal-acciones">
+        <button type="button" class="btn-cancelar" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn-primario">Guardar cambios</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
 <div class="modal" id="modal-usuario" role="dialog" aria-modal="true" aria-labelledby="mu-titulo">
   <div class="modal-caja ancha">
     <h2 id="mu-titulo">Nuevo usuario</h2>

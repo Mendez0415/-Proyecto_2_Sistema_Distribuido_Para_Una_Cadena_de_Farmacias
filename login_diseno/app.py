@@ -500,6 +500,103 @@ def nuevo_producto():
     return redirect(destino)
 
 
+@app.route("/dashboard/inventario/<int:id_medicamento>/editar", methods=["POST"])
+@login_requerido
+def editar_medicamento(id_medicamento):
+    """Edita un medicamento del catálogo global en los 3 nodos.
+
+    El catálogo debe ser idéntico en las 3 sucursales: se valida en todos los
+    nodos y se actualiza en una transacción multinodo; si uno falla se revierte
+    todo. No se tocan las existencias (solo el stock mínimo).
+    """
+    u = session["usuario"]
+    destino = url_for("dashboard", slug="inventario")
+    if not perfil_de(u.get("rol")).get("puede_crear_producto"):
+        flash("Tu perfil no puede editar medicamentos del catálogo.", "error")
+        return redirect(destino)
+
+    nombre = request.form.get("nombre", "").strip()
+    comercial = request.form.get("nombre_comercial", "").strip()
+    if not nombre or not comercial:
+        flash("Escribe el nombre del medicamento y su nombre comercial.", "error")
+        return redirect(destino)
+    try:
+        id_categoria = int(request.form.get("id_categoria", ""))
+        id_proveedor = int(request.form.get("id_proveedor", ""))
+        precio = Decimal(request.form.get("precio", "").strip()).quantize(Decimal("0.01"))
+        minimo = int(request.form.get("stock_minimo", ""))
+    except (TypeError, ValueError, InvalidOperation):
+        flash("Revisa los datos: categoría, proveedor, precio y cantidades deben ser válidos.", "error")
+        return redirect(destino)
+    if precio <= 0 or minimo < 0:
+        flash("El precio debe ser mayor a cero y el stock mínimo no puede ser negativo.", "error")
+        return redirect(destino)
+    requiere_receta = request.form.get("requiere_receta") == "on"
+
+    def accion(cursores):
+        # Validar en TODOS los nodos antes de tocar ninguno.
+        for nombre_nodo, cur in cursores.items():
+            cur.execute(
+                "SELECT 1 FROM medicamentos WHERE id_medicamento = %s", (id_medicamento,))
+            if not cur.fetchone():
+                raise ValueError(
+                    "El medicamento {} ya no existe en {}.".format(id_medicamento, nombre_nodo))
+            cur.execute(
+                "SELECT 1 FROM medicamentos WHERE id_medicamento <> %s "
+                "AND lower(nombre) = lower(%s) AND lower(nombre_comercial) = lower(%s)",
+                (id_medicamento, nombre, comercial))
+            if cur.fetchone():
+                raise ValueError("Ya existe otro medicamento con ese nombre y nombre comercial.")
+            cur.execute("SELECT 1 FROM categorias_medicamento WHERE id_categoria = %s", (id_categoria,))
+            if not cur.fetchone():
+                raise ValueError("La categoría seleccionada no existe.")
+            cur.execute("SELECT 1 FROM proveedores WHERE id_proveedor = %s", (id_proveedor,))
+            if not cur.fetchone():
+                raise ValueError("El proveedor seleccionado no existe.")
+
+        anterior = None
+        nuevo = {
+            "id_medicamento": id_medicamento, "id_categoria": id_categoria,
+            "id_proveedor": id_proveedor, "nombre": nombre, "nombre_comercial": comercial,
+            "precio_unitario": str(precio), "requiere_receta": requiere_receta,
+            "stock_minimo": minimo,
+        }
+        for cur in cursores.values():
+            cur.execute(
+                "SELECT row_to_json(m) AS fila FROM medicamentos m WHERE id_medicamento = %s",
+                (id_medicamento,))
+            fila = cur.fetchone()
+            anterior = fila["fila"] if fila else None
+            cur.execute(
+                "UPDATE medicamentos SET id_categoria = %s, id_proveedor = %s, nombre = %s, "
+                "nombre_comercial = %s, precio_unitario = %s, requiere_receta = %s, stock_minimo = %s "
+                "WHERE id_medicamento = %s",
+                (id_categoria, id_proveedor, nombre, comercial,
+                 precio, requiere_receta, minimo, id_medicamento))
+            cur.execute(
+                "UPDATE inventarios SET stock_minimo = %s, fecha_actualizacion = CURRENT_DATE "
+                "WHERE id_medicamento = %s",
+                (minimo, id_medicamento))
+            cur.execute(
+                "INSERT INTO auditoria (usuario, operacion, tabla_afectada, "
+                "registro_afectado, valor_anterior, valor_nuevo) "
+                "VALUES (%s, 'UPDATE', 'medicamentos', %s, %s::jsonb, %s::jsonb)",
+                (u["usuario"], str(id_medicamento), json.dumps(anterior), json.dumps(nuevo)))
+
+    try:
+        transaccion_multinodo(list(SUCURSALES_ID), accion)
+        flash("Medicamento '{}' actualizado en las 3 sucursales.".format(comercial), "exito")
+    except ValueError as e:
+        flash(str(e), "error")
+    except (pg_errors.UniqueViolation, pg_errors.ForeignKeyViolation):
+        flash("No se pudo actualizar: revisa categoría, proveedor y que no exista "
+              "otro medicamento con el mismo nombre.", "error")
+    except Exception:
+        flash("No se pudo actualizar el medicamento. Para editarlo deben responder los 3 nodos. "
+              "La operación se revirtió completa.", "error")
+    return redirect(destino)
+
+
 @app.route("/dashboard/inventario/<int:id_medicamento>/eliminar", methods=["POST"])
 @login_requerido
 def eliminar_medicamento(id_medicamento):
@@ -618,6 +715,107 @@ def nuevo_usuario():
             except Exception:
                 flash("No se pudo crear el usuario. Intenta de nuevo.", "error")
     return redirect(destino)
+
+@app.route("/dashboard/usuarios/<int:id_empleado>/editar", methods=["POST"])
+@login_requerido
+def editar_usuario(id_empleado):
+    """Edita los datos de un usuario: nombre, correo, puesto, usuario, rol y
+    (contraseña nueva opcional). Respeta la misma jerarquía que asignar rol:
+    no te puedes editar a ti mismo ni a alguien de tu rango o superior.
+    """
+    u = session["usuario"]
+    destino = url_for("dashboard", slug=_slug_gestion())
+    sucursal, error = _sucursal_objetivo()
+    if error:
+        flash(error, "error")
+        return redirect(destino)
+    objetivo, error = _objetivo_valido(id_empleado, sucursal)
+    if error:
+        flash(error, "error")
+        return redirect(destino)
+
+    nombre = request.form.get("nombre", "").strip()
+    correo = request.form.get("correo", "").strip() or None
+    puesto = request.form.get("puesto", "").strip()
+    usuario_nombre = request.form.get("usuario", "").strip()
+    rol = request.form.get("nombre_rol", "").strip()
+    clave = request.form.get("clave", "")
+    clave2 = request.form.get("clave2", "")
+
+    if not nombre:
+        flash("Escribe el nombre completo.", "error")
+    elif puesto not in PUESTOS:
+        flash("Selecciona un puesto válido.", "error")
+    elif len(usuario_nombre) < 4 or " " in usuario_nombre:
+        flash("El usuario debe tener al menos 4 caracteres y no llevar espacios.", "error")
+    elif rol not in roles_asignables(u.get("rol")) or not puede_gestionar(u.get("rol"), rol):
+        flash("No tienes permiso para asignar ese rol.", "error")
+    elif correo and (correo.count("@") != 1 or "." not in correo.split("@")[-1]
+                     or " " in correo or correo.startswith("@") or correo.endswith("@")):
+        flash("El correo no es válido.", "error")
+    elif clave and len(clave) < 8:
+        flash("La contraseña debe tener al menos 8 caracteres.", "error")
+    elif clave != clave2:
+        flash("Las contraseñas no coinciden.", "error")
+    else:
+        nodo = Nodo(sucursal)
+        id_sucursal = SUCURSALES_ID[sucursal]
+        try:
+            dup_usuario = nodo.consultar(
+                "SELECT 1 FROM credenciales WHERE usuario = %s AND id_empleado <> %s",
+                (usuario_nombre, id_empleado),
+            )
+            dup_correo = nodo.consultar(
+                "SELECT 1 FROM empleados WHERE correo IS NOT NULL "
+                "AND lower(correo) = lower(%s) AND id_empleado <> %s",
+                (correo or "", id_empleado),
+            )
+        except Exception:
+            flash("No se pudo verificar los datos en la base. Intenta de nuevo.", "error")
+            return redirect(destino)
+        if dup_usuario:
+            flash("Ese usuario ya existe, elige otro.", "error")
+        elif dup_correo:
+            flash("Ese correo ya está registrado en la sucursal.", "error")
+        else:
+            operaciones = [
+                (
+                    "UPDATE empleados SET nombre = %s, correo = %s, puesto = %s "
+                    "WHERE id_empleado = %s",
+                    (nombre, correo, puesto, id_empleado), None,
+                ),
+                (
+                    "UPDATE credenciales SET usuario = %s WHERE id_empleado = %s",
+                    (usuario_nombre, id_empleado), None,
+                ),
+                (
+                    "UPDATE rol SET activo = false WHERE id_empleado = %s",
+                    (id_empleado,), None,
+                ),
+                (
+                    """
+                    INSERT INTO rol (id_empleado, id_sucursal, nombre_rol, activo, fecha_asignacion)
+                    VALUES (%s, %s, %s, true, CURRENT_DATE)
+                    ON CONFLICT (id_empleado, id_sucursal, nombre_rol)
+                    DO UPDATE SET activo = true, fecha_asignacion = CURRENT_DATE
+                    """,
+                    (id_empleado, id_sucursal, rol), None,
+                ),
+            ]
+            if clave:
+                operaciones.append((
+                    "UPDATE credenciales SET contrasena_hash = %s WHERE id_empleado = %s",
+                    (generate_password_hash(clave), id_empleado), None,
+                ))
+            try:
+                nodo.transaccion(operaciones)
+                flash("Usuario '{}' actualizado.".format(usuario_nombre), "exito")
+            except pg_errors.UniqueViolation:
+                flash("Ese usuario o correo ya está registrado en la sucursal.", "error")
+            except Exception:
+                flash("No se pudo actualizar el usuario. La operación se revirtió.", "error")
+    return redirect(destino)
+
 
 # ------------------------------------------------------------------
 # Ticket de venta

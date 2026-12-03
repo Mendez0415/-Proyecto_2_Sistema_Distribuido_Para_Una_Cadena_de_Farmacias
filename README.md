@@ -68,6 +68,18 @@ los colores del login existente; no se requiere ningún archivo de Figma.
 - **Cierre de sesión**: se accede desde el icono de perfil en la esquina
   superior derecha. Muestra una confirmación con **Aceptar** y **Cancelar**;
   el botón anterior del menú lateral fue eliminado.
+- **Edición de usuarios**: botón **Editar** por usuario (Administrador o Gerente
+  según jerarquía, nunca uno mismo ni rango igual/superior). Permite cambiar
+  nombre, correo, puesto, nombre de usuario, rol y, opcionalmente, restablecer
+  la contraseña (dejarla en blanco conserva la actual). Se valida unicidad de
+  usuario y correo en la sucursal y se mantienen las reglas de roles asignables.
+- **Edición de medicamentos**: el Administrador tiene un botón **Editar** en el
+  inventario. Permite cambiar nombre, nombre comercial, categoría, proveedor,
+  precio unitario, stock mínimo y si requiere receta. El cambio se aplica en una
+  transacción multinodo a los 3 nodos (el catálogo es idéntico en la red) y se
+  sincroniza el stock mínimo en `inventarios`; las existencias no se modifican.
+  Se valida que no exista otro medicamento con el mismo nombre + nombre comercial
+  y se registra auditoría (`UPDATE` sobre `medicamentos`).
 - **Eliminación de usuarios**: el Administrador o el Gerente (según jerarquía)
   tienen un botón **Eliminar** que borra credenciales, rol y empleado en una
   transacción. No permite borrar el propio usuario ni a alguien de rango igual
